@@ -301,34 +301,93 @@ class CardDetector:
             return None
 
     def _classify_cards(self, detected_cards: List[Dict], image_shape: Tuple) -> Dict:
-        """Classify detected cards as player cards or community cards based on position"""
+        """Enhanced card classification for better multi-player detection"""
         height, width = image_shape[:2]
         
         player_cards = []
         community_cards = []
         
+        if not detected_cards:
+            return {'player_cards': [], 'community_cards': []}
+        
+        # Sort cards by position for better analysis
+        sorted_cards = sorted(detected_cards, key=lambda card: card['position']['y'])
+        
+        # Analyze card positions to better distinguish community vs player cards
+        center_x, center_y = width // 2, height // 2
+        
+        # Calculate position statistics
+        y_positions = [card['position']['y'] for card in detected_cards]
+        avg_y = sum(y_positions) / len(y_positions)
+        
         for card in detected_cards:
             pos = card['position']
             x, y = pos['x'], pos['y']
             
-            # Classify based on position in image
-            # Community cards are typically in the center
-            center_x, center_y = width // 2, height // 2
-            
-            # Calculate distance from center
+            # Enhanced classification logic
             dist_from_center = np.sqrt((x - center_x) ** 2 + (y - center_y) ** 2)
             
-            # If card is close to center, consider it a community card
-            center_threshold = min(width, height) * 0.3
+            # Community cards are usually:
+            # 1. Near horizontal center
+            # 2. In a row (similar Y coordinates)
+            # 3. In the middle area of the screen
             
-            if dist_from_center < center_threshold:
+            horizontal_center_dist = abs(x - center_x)
+            vertical_center_dist = abs(y - center_y)
+            
+            # More nuanced classification
+            is_horizontally_centered = horizontal_center_dist < width * 0.4
+            is_vertically_centered = vertical_center_dist < height * 0.3
+            is_near_avg_y = abs(y - avg_y) < 50  # Cards in same row
+            
+            # Community card criteria (more flexible)
+            if (is_horizontally_centered and is_vertically_centered) or \
+               (is_horizontally_centered and is_near_avg_y and len(detected_cards) > 2):
                 community_cards.append(card)
             else:
                 player_cards.append(card)
         
+        # Post-process: if too many community cards, reclassify some as player cards
+        if len(community_cards) > 5:  # Max 5 community cards in poker
+            # Keep the most centered ones as community cards
+            community_cards.sort(key=lambda card: 
+                abs(card['position']['x'] - center_x) + abs(card['position']['y'] - center_y))
+            excess_cards = community_cards[5:]
+            community_cards = community_cards[:5]
+            player_cards.extend(excess_cards)
+        
+        # If no community cards detected but we have many cards, 
+        # assume some central ones are community cards
+        if len(community_cards) == 0 and len(detected_cards) > 4:
+            # Take cards closest to center as potential community cards
+            cards_by_center_dist = sorted(detected_cards, key=lambda card:
+                abs(card['position']['x'] - center_x) + abs(card['position']['y'] - center_y))
+            
+            # Take up to 3 most central cards as community cards
+            potential_community = cards_by_center_dist[:min(3, len(detected_cards)//2)]
+            community_cards.extend(potential_community)
+            player_cards = [card for card in detected_cards if card not in potential_community]
+        
+        # Special handling for user's cards (often at bottom of screen)
+        user_cards = []
+        other_player_cards = []
+        
+        for card in player_cards:
+            y = card['position']['y']
+            # Cards in bottom 25% of screen are likely user's cards
+            if y > height * 0.75:
+                user_cards.append(card)
+            else:
+                other_player_cards.append(card)
+        
+        # Combine user cards and other player cards, prioritizing user cards
+        final_player_cards = user_cards + other_player_cards
+        
         return {
-            'player_cards': player_cards,
-            'community_cards': community_cards
+            'player_cards': final_player_cards,
+            'community_cards': community_cards,
+            'user_cards': user_cards,  # Specifically user's cards
+            'num_players_estimated': max(1, len(final_player_cards) // 2)
         }
 
     def _find_card_regions_by_color(self, image: np.ndarray) -> List:

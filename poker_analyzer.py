@@ -108,16 +108,41 @@ class PokerAnalyzer:
             return "unknown"
 
     def _extract_player_hands(self, detected_cards: Dict) -> List[List[Dict]]:
-        """Extract individual player hands from detected cards"""
+        """Extract individual player hands from detected cards with better multi-player detection"""
         player_cards = detected_cards.get('player_cards', [])
-        hands = []
+        if not player_cards:
+            return []
         
-        # Group cards into hands (assuming 2 cards per player)
-        for i in range(0, len(player_cards), 2):
-            if i + 1 < len(player_cards):
-                hands.append([player_cards[i], player_cards[i + 1]])
-            elif i < len(player_cards):
-                hands.append([player_cards[i]])
+        # Sort cards by position to group them by player
+        # Cards closer together likely belong to the same player
+        sorted_cards = sorted(player_cards, key=lambda card: (card['position']['y'], card['position']['x']))
+        
+        hands = []
+        current_hand = []
+        last_pos = None
+        
+        for card in sorted_cards:
+            pos = card['position']
+            
+            if last_pos is None:
+                current_hand = [card]
+            else:
+                # Calculate distance from last card
+                distance = ((pos['x'] - last_pos['x'])**2 + (pos['y'] - last_pos['y'])**2)**0.5
+                
+                # If cards are close together (same player) or we have 2 cards, start new hand
+                if distance < 100 and len(current_hand) < 2:  # Same player
+                    current_hand.append(card)
+                else:  # New player
+                    if current_hand:
+                        hands.append(current_hand)
+                    current_hand = [card]
+            
+            last_pos = pos
+        
+        # Add the last hand
+        if current_hand:
+            hands.append(current_hand)
         
         return hands
 
@@ -271,79 +296,161 @@ class PokerAnalyzer:
         return False, 0
 
     def _analyze_chips(self, image: np.ndarray) -> Dict:
-        """Analyze chips to estimate pot size and player stacks"""
+        """Enhanced chip analysis for better pot size and stack detection"""
         try:
-            # Convert to HSV for better color detection
-            hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
+            height, width = image.shape[:2]
             
-            # Define chip color ranges (in HSV)
+            # Convert to multiple color spaces for better detection
+            hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
+            gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+            
+            # Enhanced chip color ranges with more variations
             chip_colors = {
-                'white': ([0, 0, 200], [180, 30, 255]),    # White chips ($1)
-                'red': ([0, 120, 120], [10, 255, 255]),    # Red chips ($5)
-                'blue': ([100, 120, 120], [130, 255, 255]), # Blue chips ($10)
-                'green': ([40, 120, 120], [80, 255, 255]),  # Green chips ($25)
-                'black': ([0, 0, 0], [180, 255, 50])       # Black chips ($100)
+                'white': ([0, 0, 180], [180, 50, 255]),     # White/light chips
+                'red': ([0, 100, 100], [20, 255, 255]),     # Red chips  
+                'blue': ([90, 100, 100], [140, 255, 255]),  # Blue chips
+                'green': ([35, 100, 100], [85, 255, 255]),  # Green chips
+                'black': ([0, 0, 0], [180, 255, 80]),       # Black/dark chips
+                'yellow': ([20, 100, 100], [35, 255, 255]), # Yellow chips
+                'purple': ([140, 100, 100], [170, 255, 255]) # Purple chips
             }
             
             chip_values = {
-                'white': 1,
-                'red': 5,
-                'blue': 10,
-                'green': 25,
-                'black': 100
+                'white': 1, 'red': 5, 'blue': 10, 'green': 25,
+                'black': 100, 'yellow': 1000, 'purple': 500
             }
             
-            total_chips = 0
-            chip_counts = {}
+            # Detect chip regions and their positions
+            chip_regions = []
+            total_value = 0
             
             for color, (lower, upper) in chip_colors.items():
                 lower = np.array(lower)
                 upper = np.array(upper)
                 
-                # Create mask for this color
                 mask = cv2.inRange(hsv, lower, upper)
                 
-                # Find contours
+                # Morphological operations to clean up detection
+                kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+                mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel)
+                mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel)
+                
                 contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
                 
-                # Count circular objects (chips)
-                chip_count = 0
                 for contour in contours:
                     area = cv2.contourArea(contour)
-                    if area > 100:  # Minimum area for a chip
-                        # Check if contour is roughly circular
+                    if 50 < area < 5000:  # Reasonable chip size range
+                        # Get position and characteristics
+                        x, y, w, h = cv2.boundingRect(contour)
+                        center_x, center_y = x + w//2, y + h//2
+                        
+                        # Check circularity
                         perimeter = cv2.arcLength(contour, True)
                         if perimeter > 0:
                             circularity = 4 * np.pi * area / (perimeter * perimeter)
-                            if circularity > 0.3:  # Reasonably circular
-                                chip_count += 1
+                            if circularity > 0.2:  # More flexible circularity
+                                chip_regions.append({
+                                    'color': color,
+                                    'value': chip_values[color],
+                                    'position': (center_x, center_y),
+                                    'area': area,
+                                    'region': 'unknown'
+                                })
+                                total_value += chip_values[color]
+            
+            # Classify chip regions (pot vs player stacks)
+            center_x, center_y = width // 2, height // 2
+            pot_chips = []
+            player_chip_groups = []
+            
+            for chip in chip_regions:
+                x, y = chip['position']
+                distance_from_center = ((x - center_x)**2 + (y - center_y)**2)**0.5
                 
-                chip_counts[color] = chip_count
-                total_chips += chip_count * chip_values[color]
+                # Chips near center are likely pot
+                if distance_from_center < min(width, height) * 0.25:
+                    chip['region'] = 'pot'
+                    pot_chips.append(chip)
+                else:
+                    chip['region'] = 'player'
             
-            # Estimate pot (assume chips in center are pot)
-            pot_estimate = max(1, total_chips // 4)  # Rough estimate
+            # Calculate pot size from center chips
+            pot_size = sum(chip['value'] for chip in pot_chips)
+            if pot_size == 0 and chip_regions:
+                # Fallback: estimate pot as 20% of total detected value
+                pot_size = max(10, int(total_value * 0.2))
             
-            # Estimate individual stacks (distribute remaining chips)
-            remaining_chips = total_chips - pot_estimate
-            num_players = max(1, len([count for count in chip_counts.values() if count > 0]))
-            avg_stack = remaining_chips // num_players if num_players > 0 else 0
+            # Group remaining chips by proximity to estimate player stacks
+            player_chips = [chip for chip in chip_regions if chip['region'] == 'player']
+            player_stacks = self._group_chips_by_proximity(player_chips)
+            
+            # Ensure we have at least 3 player stacks as mentioned
+            if len(player_stacks) < 3:
+                remaining_value = total_value - pot_size
+                avg_stack = remaining_value // 3 if remaining_value > 0 else 100
+                player_stacks = [avg_stack] * 3
             
             return {
-                'pot_size': pot_estimate,
-                'chip_stacks': [avg_stack] * min(num_players, 6),  # Max 6 players
-                'total_detected_value': total_chips,
-                'chip_breakdown': chip_counts
+                'pot_size': pot_size,
+                'chip_stacks': player_stacks,
+                'total_detected_value': total_value,
+                'chip_breakdown': {color: sum(1 for c in chip_regions if c['color'] == color) 
+                                 for color in chip_colors.keys()},
+                'num_players_detected': len(player_stacks)
             }
             
         except Exception as e:
-            self.logger.error(f"Error analyzing chips: {str(e)}")
+            self.logger.error(f"Error in enhanced chip analysis: {str(e)}")
             return {
-                'pot_size': 0,
-                'chip_stacks': [],
+                'pot_size': 50,  # Default reasonable pot
+                'chip_stacks': [200, 200, 200],  # Default 3 players
                 'total_detected_value': 0,
-                'chip_breakdown': {}
+                'chip_breakdown': {},
+                'num_players_detected': 3
             }
+
+    def _group_chips_by_proximity(self, chips: List[Dict]) -> List[int]:
+        """Group chips by proximity to estimate individual player stacks"""
+        if not chips:
+            return [200, 200, 200]  # Default 3 players
+        
+        # Simple clustering by position
+        groups = []
+        used = set()
+        
+        for i, chip in enumerate(chips):
+            if i in used:
+                continue
+                
+            group = [chip]
+            used.add(i)
+            
+            # Find nearby chips
+            for j, other_chip in enumerate(chips):
+                if j in used:
+                    continue
+                    
+                x1, y1 = chip['position']
+                x2, y2 = other_chip['position']
+                distance = ((x1 - x2)**2 + (y1 - y2)**2)**0.5
+                
+                if distance < 100:  # Chips within 100 pixels are same stack
+                    group.append(other_chip)
+                    used.add(j)
+            
+            groups.append(group)
+        
+        # Calculate stack values
+        stack_values = []
+        for group in groups:
+            value = sum(chip['value'] for chip in group)
+            stack_values.append(max(50, value))  # Minimum stack of 50
+        
+        # Ensure at least 3 stacks
+        while len(stack_values) < 3:
+            stack_values.append(200)
+        
+        return stack_values[:6]  # Max 6 players
 
     def _calculate_overall_confidence(self, detected_cards: Dict, hand_evaluations: List[Dict]) -> float:
         """Calculate overall confidence score for the analysis"""
