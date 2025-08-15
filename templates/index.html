@@ -157,8 +157,8 @@
                                 </div>
                                 <div class="col-md-3">
                                     <label class="form-label">Game State:</label>
-                                    <select class="form-control" id="gameState">
-                                        <option value="pre-flop">Pre-flop</option>
+                                    <select class="form-control" id="gameState" required>
+                                        <option value="pre-flop" selected>Pre-flop</option>
                                         <option value="flop">Flop</option>
                                         <option value="turn">Turn</option>
                                         <option value="river">River</option>
@@ -303,8 +303,13 @@
 
                 if (data.success) {
                     displayResults(data);
-                    // Show training form after successful analysis
-                    document.getElementById('trainingForm').style.display = 'block';
+                    // Show training form after successful analysis with delay to ensure DOM is ready
+                    setTimeout(() => {
+                        const trainingForm = document.getElementById('trainingForm');
+                        if (trainingForm) {
+                            trainingForm.style.display = 'block';
+                        }
+                    }, 100);
                 } else {
                     showError(data.error, data.details);
                 }
@@ -487,13 +492,24 @@
 
         // Training system function
         function submitTraining() {
+            const gameStateElement = document.getElementById('gameState');
+            const gameStateValue = gameStateElement.value;
+            
+            // Debug logging
+            console.log('Game State Element:', gameStateElement);
+            console.log('Game State Value:', gameStateValue);
+            console.log('Selected Index:', gameStateElement.selectedIndex);
+            
             const trainingData = {
                 pot_size: parseInt(document.getElementById('actualPot').value) || 0,
                 num_players: parseInt(document.getElementById('numPlayers').value) || 3,
-                game_state: document.getElementById('gameState').value,
-                user_hand: document.getElementById('userHand').value,
-                chip_stacks: document.getElementById('chipStacks').value
+                game_state: gameStateValue || 'pre-flop',  // Default fallback
+                user_hand: document.getElementById('userHand').value || '',
+                chip_stacks: document.getElementById('chipStacks').value || ''
             };
+
+            // Debug the complete training data
+            console.log('Training Data being sent:', trainingData);
 
             fetch('/training/submit', {
                 method: 'POST',

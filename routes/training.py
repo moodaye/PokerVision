@@ -17,13 +17,17 @@ def submit_training_data():
                 'error': 'No training data provided'
             }), 400
         
+        # Log the received data for debugging
+        logger.info(f"Received training data: {data}")
+        
         # Expected fields: pot_size, num_players, game_state, user_hand, chip_stacks
         required_fields = ['pot_size', 'num_players', 'game_state']
         for field in required_fields:
-            if field not in data:
+            if field not in data or data[field] is None or data[field] == '':
+                logger.error(f"Missing or empty field: {field}, received value: {data.get(field, 'NOT_PRESENT')}")
                 return jsonify({
                     'success': False,
-                    'error': f'Missing required field: {field}'
+                    'error': f'Missing or empty required field: {field}. Received: {data.get(field, "NOT_PRESENT")}'
                 }), 400
         
         # Initialize training system
