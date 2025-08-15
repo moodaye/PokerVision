@@ -38,9 +38,9 @@ def submit_training_data():
             'user_hand': data.get('user_hand', '').strip()
         }
         
-        # For now, we'll store the training data for future use
-        # In a real implementation, you would associate this with the last analyzed image
-        success = trainer.add_training_sample('last_image.png', training_data)
+        # Store training data without requiring actual image file
+        # We'll create a mock training sample for the learning system
+        success = trainer.add_training_sample_without_image(training_data)
         
         if success:
             return jsonify({

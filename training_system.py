@@ -74,6 +74,36 @@ class PokerTrainingSystem:
         except Exception as e:
             self.logger.error(f"Failed to add training sample: {str(e)}")
             return False
+
+    def add_training_sample_without_image(self, correct_analysis: Dict):
+        """Add a training sample without requiring an actual image file"""
+        try:
+            training_sample = {
+                "timestamp": datetime.now().isoformat(),
+                "image_filename": "user_correction",
+                "image_dimensions": [600, 800],  # Default dimensions
+                "correct_analysis": correct_analysis,
+                "extracted_features": {
+                    "rectangular_regions": [],
+                    "circular_regions": [],
+                    "color_regions": {},
+                    "image_stats": {
+                        "mean_brightness": 128,
+                        "contrast": 50,
+                        "dominant_colors": []
+                    }
+                }
+            }
+            
+            self.training_data["training_samples"].append(training_sample)
+            self._update_learned_patterns(training_sample)
+            self._save_training_data()
+            
+            return True
+            
+        except Exception as e:
+            self.logger.error(f"Failed to add training sample without image: {str(e)}")
+            return False
     
     def _extract_image_features(self, image: np.ndarray) -> Dict:
         """Extract features from the image for learning"""

@@ -1,0 +1,66 @@
+{
+  "training_samples": [
+    {
+      "timestamp": "2025-08-15T02:52:57.809783",
+      "image_filename": "user_correction",
+      "image_dimensions": [
+        600,
+        800
+      ],
+      "correct_analysis": {
+        "pot_size": 100,
+        "num_players": 3,
+        "game_state": "pre-flop",
+        "chip_stacks": [
+          200,
+          300,
+          150
+        ],
+        "user_hand": "AH KS"
+      },
+      "extracted_features": {
+        "rectangular_regions": [],
+        "circular_regions": [],
+        "color_regions": {},
+        "image_stats": {
+          "mean_brightness": 128,
+          "contrast": 50,
+          "dominant_colors": []
+        }
+      }
+    }
+  ],
+  "learned_patterns": {
+    "card_regions": [],
+    "chip_regions": [],
+    "pot_regions": [
+      {
+        "actual_pot": 100,
+        "image_features": {
+          "mean_brightness": 128,
+          "contrast": 50,
+          "dominant_colors": []
+        }
+      }
+    ],
+    "player_positions": [
+      {
+        "num_players": 3,
+        "rectangular_regions_count": 0,
+        "regions_in_zones": {
+          "top": 0,
+          "center": 0,
+          "bottom": 0,
+          "left": 0,
+          "right": 0
+        }
+      }
+    ]
+  },
+  "detection_parameters": {
+    "card_min_area": 500,
+    "card_max_area": 100000,
+    "chip_min_area": 50,
+    "chip_max_area": 5000
+  }
+}
