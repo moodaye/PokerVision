@@ -53,6 +53,31 @@
           "dominant_colors": []
         }
       }
+    },
+    {
+      "timestamp": "2025-08-14T22:59:56.532141",
+      "image_filename": "user_correction",
+      "image_dimensions": [
+        600,
+        800
+      ],
+      "correct_analysis": {
+        "pot_size": 50,
+        "num_players": 3,
+        "game_state": "pre-flop",
+        "chip_stacks": [],
+        "user_hand": "6S 4D"
+      },
+      "extracted_features": {
+        "rectangular_regions": [],
+        "circular_regions": [],
+        "color_regions": {},
+        "image_stats": {
+          "mean_brightness": 128,
+          "contrast": 50,
+          "dominant_colors": []
+        }
+      }
     }
   ],
   "learned_patterns": {
@@ -74,9 +99,28 @@
           "contrast": 50,
           "dominant_colors": []
         }
+      },
+      {
+        "actual_pot": 50,
+        "image_features": {
+          "mean_brightness": 128,
+          "contrast": 50,
+          "dominant_colors": []
+        }
       }
     ],
     "player_positions": [
+      {
+        "num_players": 3,
+        "rectangular_regions_count": 0,
+        "regions_in_zones": {
+          "top": 0,
+          "center": 0,
+          "bottom": 0,
+          "left": 0,
+          "right": 0
+        }
+      },
       {
         "num_players": 3,
         "rectangular_regions_count": 0,
