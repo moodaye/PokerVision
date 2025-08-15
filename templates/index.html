@@ -135,6 +135,54 @@
                     </div>
                 </div>
 
+                <!-- Training System -->
+                <div class="card mb-4">
+                    <div class="card-header">
+                        <h5 class="card-title mb-0">
+                            <i class="fas fa-graduation-cap me-2"></i>
+                            Improve Analysis - Training System
+                        </h5>
+                    </div>
+                    <div class="card-body">
+                        <p class="text-muted">Help improve the accuracy by providing correct information:</p>
+                        <form id="trainingForm">
+                            <div class="row">
+                                <div class="col-md-3">
+                                    <label class="form-label">Actual Pot Size ($):</label>
+                                    <input type="number" class="form-control" id="actualPot" min="0" placeholder="0">
+                                </div>
+                                <div class="col-md-3">
+                                    <label class="form-label">Number of Players:</label>
+                                    <input type="number" class="form-control" id="numPlayers" min="1" max="10" value="3">
+                                </div>
+                                <div class="col-md-3">
+                                    <label class="form-label">Game State:</label>
+                                    <select class="form-control" id="gameState">
+                                        <option value="pre-flop">Pre-flop</option>
+                                        <option value="flop">Flop</option>
+                                        <option value="turn">Turn</option>
+                                        <option value="river">River</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-3">
+                                    <label class="form-label">Your Hand Cards:</label>
+                                    <input type="text" class="form-control" id="userHand" placeholder="e.g., AH KS">
+                                </div>
+                            </div>
+                            <div class="row mt-3">
+                                <div class="col">
+                                    <label class="form-label">Chip Stacks (comma separated, $):</label>
+                                    <input type="text" class="form-control" id="chipStacks" placeholder="e.g., 200, 350, 150">
+                                </div>
+                            </div>
+                            <button type="button" class="btn btn-success mt-3" onclick="submitTraining()">
+                                <i class="fas fa-brain me-2"></i>Submit Training Data
+                            </button>
+                        </form>
+                        <div id="trainingResult" class="mt-3" style="display: none;"></div>
+                    </div>
+                </div>
+
                 <!-- Raw Analysis Data -->
                 <div class="card">
                     <div class="card-header">
@@ -255,6 +303,8 @@
 
                 if (data.success) {
                     displayResults(data);
+                    // Show training form after successful analysis
+                    document.getElementById('trainingForm').style.display = 'block';
                 } else {
                     showError(data.error, data.details);
                 }
@@ -433,6 +483,46 @@
         // Utility function
         function capitalizeFirst(str) {
             return str.charAt(0).toUpperCase() + str.slice(1);
+        }
+
+        // Training system function
+        function submitTraining() {
+            const trainingData = {
+                pot_size: parseInt(document.getElementById('actualPot').value) || 0,
+                num_players: parseInt(document.getElementById('numPlayers').value) || 3,
+                game_state: document.getElementById('gameState').value,
+                user_hand: document.getElementById('userHand').value,
+                chip_stacks: document.getElementById('chipStacks').value
+            };
+
+            fetch('/training/submit', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify(trainingData)
+            })
+            .then(response => response.json())
+            .then(data => {
+                const resultDiv = document.getElementById('trainingResult');
+                if (data.success) {
+                    resultDiv.innerHTML = '<div class="alert alert-success"><i class="fas fa-check-circle me-2"></i>Training data submitted successfully! Total samples: ' + data.samples_count + '</div>';
+                    resultDiv.style.display = 'block';
+                    
+                    // Clear the form
+                    document.getElementById('trainingForm').reset();
+                    document.getElementById('numPlayers').value = '3';
+                } else {
+                    resultDiv.innerHTML = '<div class="alert alert-danger"><i class="fas fa-exclamation-circle me-2"></i>Error: ' + data.error + '</div>';
+                    resultDiv.style.display = 'block';
+                }
+            })
+            .catch(error => {
+                console.error('Training error:', error);
+                const resultDiv = document.getElementById('trainingResult');
+                resultDiv.innerHTML = '<div class="alert alert-danger"><i class="fas fa-exclamation-circle me-2"></i>Error submitting training data</div>';
+                resultDiv.style.display = 'block';
+            });
         }
     </script>
 </body>

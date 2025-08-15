@@ -20,9 +20,11 @@ os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
 
 # Import and register routes
 from routes.webhook import webhook_bp
+from routes.training import training_bp
 from flask import render_template
 
 app.register_blueprint(webhook_bp)
+app.register_blueprint(training_bp)
 
 @app.route('/')
 def index():
