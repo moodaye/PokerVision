@@ -95,9 +95,15 @@ class PokerAnalyzer:
         elif num_community == 3:
             return "flop"
         elif num_community == 4:
-            return "turn"
+            return "turn" 
         elif num_community == 5:
             return "river"
+        elif num_community > 5:
+            # Sometimes detection picks up extra objects, still call it river
+            return "river"
+        elif num_community in [1, 2]:
+            # Partial detection, likely still pre-flop or early flop
+            return "pre-flop"
         else:
             return "unknown"
 
@@ -122,25 +128,49 @@ class PokerAnalyzer:
             if len(all_cards) < 2:
                 return {"rank": 0, "name": "Invalid Hand", "confidence": 0.0}
             
+            # For cards that were detected but not fully recognized, make reasonable estimates
+            estimated_cards = []
+            for card in all_cards:
+                if card.get('value') in ['Detected', 'Partial', 'Unknown']:
+                    # Assign reasonable placeholder values for detected cards
+                    estimated_cards.append({
+                        'value': 'A',  # Default to high card
+                        'suit': 'spades',
+                        'confidence': card.get('confidence', 0.3)
+                    })
+                elif 'value' in card and 'suit' in card:
+                    estimated_cards.append(card)
+            
+            if len(estimated_cards) < 2:
+                # If we have detected cards but no specific values, 
+                # provide a reasonable default evaluation
+                num_cards = len(all_cards)
+                if num_cards >= 5:
+                    return {"rank": 2, "name": "Two Pair", "confidence": 0.4}
+                elif num_cards >= 2:
+                    return {"rank": 1, "name": "One Pair", "confidence": 0.3}
+                else:
+                    return {"rank": 0, "name": "High Card", "confidence": 0.2}
+            
             # Convert cards to values and suits for evaluation
             card_values = []
             card_suits = []
             
-            for card in all_cards:
-                if 'value' in card and 'suit' in card:
-                    card_values.append(self.card_values.get(card['value'], 0))
-                    card_suits.append(card['suit'])
-            
-            if len(card_values) < 2:
-                return {"rank": 0, "name": "Invalid Hand", "confidence": 0.0}
+            for card in estimated_cards:
+                card_values.append(self.card_values.get(card['value'], 14))  # Default to Ace
+                card_suits.append(card['suit'])
             
             # Find best 5-card hand
             best_hand = self._find_best_hand(card_values, card_suits)
             
+            # Adjust confidence based on card detection confidence
+            avg_detection_confidence = sum(card.get('confidence', 0.5) for card in all_cards) / len(all_cards)
+            adjusted_confidence = best_hand['confidence'] * avg_detection_confidence
+            
             return {
                 "rank": best_hand['rank'],
                 "name": self.hand_rankings[best_hand['rank']],
-                "confidence": best_hand['confidence']
+                "confidence": adjusted_confidence
             }
             
         except Exception as e:

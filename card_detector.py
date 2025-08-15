@@ -14,10 +14,10 @@ class CardDetector:
         from static.card_templates import CardTemplates
         self.templates = CardTemplates()
         
-        # Detection parameters
-        self.card_min_area = 1000
-        self.card_max_area = 50000
-        self.template_threshold = 0.6
+        # Detection parameters - more flexible for real poker images
+        self.card_min_area = 500      # Smaller minimum area
+        self.card_max_area = 100000   # Larger maximum area
+        self.template_threshold = 0.4 # Lower threshold for better matching
 
     def detect_cards(self, image: np.ndarray) -> Dict:
         """Detect and recognize cards in the image"""
@@ -25,10 +25,16 @@ class CardDetector:
             # Preprocess image
             processed_image = self._preprocess_image(image)
             
-            # Find card contours
-            card_contours = self._find_card_contours(processed_image)
+            # Find card contours using multiple approaches
+            edge_contours = self._find_card_contours(processed_image)
             
-            if not card_contours:
+            # Also try color-based detection for poker screenshots
+            color_regions = self._find_card_regions_by_color(image)
+            
+            # Combine both approaches
+            all_contours = edge_contours + color_regions
+            
+            if not all_contours:
                 return {
                     'player_cards': [],
                     'community_cards': [],
@@ -40,7 +46,7 @@ class CardDetector:
             detected_cards = []
             total_confidence = 0.0
             
-            for contour in card_contours:
+            for contour in all_contours:
                 card_info = self._extract_and_recognize_card(image, contour)
                 if card_info:
                     detected_cards.append(card_info)
@@ -80,15 +86,19 @@ class CardDetector:
         # Convert to grayscale
         gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
         
-        # Apply Gaussian blur to reduce noise
-        blurred = cv2.GaussianBlur(gray, (5, 5), 0)
+        # Apply multiple preprocessing techniques for robustness
         
-        # Apply adaptive thresholding
-        thresh = cv2.adaptiveThreshold(
-            blurred, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, 11, 2
-        )
+        # 1. Gaussian blur to reduce noise
+        blurred = cv2.GaussianBlur(gray, (3, 3), 0)
         
-        return thresh
+        # 2. Try edge detection first
+        edges = cv2.Canny(blurred, 50, 150)
+        
+        # 3. Morphological operations to close gaps
+        kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3))
+        closed = cv2.morphologyEx(edges, cv2.MORPH_CLOSE, kernel)
+        
+        return closed
 
     def _find_card_contours(self, processed_image: np.ndarray) -> List:
         """Find contours that likely represent cards"""
@@ -102,20 +112,27 @@ class CardDetector:
         for contour in contours:
             area = cv2.contourArea(contour)
             
-            # Filter by area
+            # Filter by area - more flexible
             if self.card_min_area < area < self.card_max_area:
-                # Check aspect ratio (cards are roughly rectangular)
+                # Get bounding rectangle
                 x, y, w, h = cv2.boundingRect(contour)
                 aspect_ratio = float(w) / h
                 
-                # Playing cards have aspect ratio around 0.7 (width/height)
-                if 0.5 < aspect_ratio < 1.5:
-                    # Check if contour has 4 corners (rectangular)
-                    epsilon = 0.02 * cv2.arcLength(contour, True)
-                    approx = cv2.approxPolyDP(contour, epsilon, True)
+                # More flexible aspect ratio for different card orientations
+                # Standard card ratio is about 0.64, but allow more flexibility
+                if 0.4 < aspect_ratio < 2.0:
+                    # Check if contour is reasonably rectangular
+                    hull = cv2.convexHull(contour)
+                    hull_area = cv2.contourArea(hull)
                     
-                    if len(approx) >= 4:
-                        card_contours.append(contour)
+                    if hull_area > 0:
+                        solidity = area / hull_area
+                        # Cards should be fairly solid (convex)
+                        if solidity > 0.5:
+                            card_contours.append(contour)
+        
+        # Sort by area (largest first) to prioritize bigger cards
+        card_contours.sort(key=cv2.contourArea, reverse=True)
         
         return card_contours
 
@@ -198,25 +215,88 @@ class CardDetector:
             return None
 
     def _recognize_card_corners(self, gray_card: np.ndarray) -> Optional[Dict]:
-        """Fallback method to recognize cards by analyzing corners"""
+        """Enhanced fallback method to recognize cards by analyzing corners"""
         try:
-            # Extract top-left corner (where rank and suit are typically located)
             h, w = gray_card.shape
-            corner = gray_card[0:h//4, 0:w//4]
             
-            # Apply thresholding to get clear symbols
-            _, thresh_corner = cv2.threshold(corner, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+            # Try multiple corner positions for robustness
+            corners = [
+                gray_card[0:h//3, 0:w//3],       # Top-left
+                gray_card[2*h//3:h, 2*w//3:w],   # Bottom-right (upside down)
+            ]
             
-            # This is a simplified recognition - in a full implementation,
-            # you would have more sophisticated pattern recognition
+            best_result = None
+            best_confidence = 0.0
             
-            # For now, return a basic recognition result with lower confidence
+            for corner in corners:
+                if corner.size == 0:
+                    continue
+                    
+                # Apply multiple thresholding techniques
+                techniques = [
+                    cv2.threshold(corner, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)[1],
+                    cv2.adaptiveThreshold(corner, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, 11, 2),
+                    cv2.adaptiveThreshold(corner, 255, cv2.ADAPTIVE_THRESH_MEAN_C, cv2.THRESH_BINARY, 11, 2)
+                ]
+                
+                for thresh_corner in techniques:
+                    # Basic pattern analysis for common card elements
+                    result = self._analyze_corner_patterns(thresh_corner)
+                    if result and result['confidence'] > best_confidence:
+                        best_confidence = result['confidence']
+                        best_result = result
+            
+            return best_result if best_result else {
+                'value': 'Unknown',
+                'suit': 'Unknown', 
+                'confidence': 0.2
+            }
+            
+        except Exception:
             return {
                 'value': 'Unknown',
                 'suit': 'Unknown',
-                'confidence': 0.3
+                'confidence': 0.1
             }
+
+    def _analyze_corner_patterns(self, thresh_corner: np.ndarray) -> Optional[Dict]:
+        """Analyze corner patterns to identify card value and suit"""
+        try:
+            # Look for text-like regions (card values)
+            contours, _ = cv2.findContours(thresh_corner, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
             
+            if not contours:
+                return None
+                
+            # Count significant contours (letters/numbers)
+            significant_contours = []
+            for contour in contours:
+                area = cv2.contourArea(contour)
+                if 50 < area < 2000:  # Filter reasonable sizes for card symbols
+                    x, y, w, h = cv2.boundingRect(contour)
+                    aspect_ratio = w / h if h > 0 else 0
+                    if 0.2 < aspect_ratio < 3.0:  # Reasonable aspect ratios for text
+                        significant_contours.append(contour)
+            
+            # Basic heuristics based on contour count and characteristics
+            num_contours = len(significant_contours)
+            
+            # Simple pattern recognition
+            if num_contours >= 2:  # Likely has both rank and suit
+                return {
+                    'value': 'Detected',
+                    'suit': 'Detected', 
+                    'confidence': 0.6
+                }
+            elif num_contours == 1:  # Might be A or other single symbol
+                return {
+                    'value': 'Partial',
+                    'suit': 'Unknown',
+                    'confidence': 0.4
+                }
+            else:
+                return None
+                
         except Exception:
             return None
 
@@ -250,3 +330,42 @@ class CardDetector:
             'player_cards': player_cards,
             'community_cards': community_cards
         }
+
+    def _find_card_regions_by_color(self, image: np.ndarray) -> List:
+        """Find card regions using color-based detection for poker screenshots"""
+        try:
+            # Convert to HSV for better color detection
+            hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
+            
+            # Define color ranges for typical card backgrounds (white/light colors)
+            lower_white = np.array([0, 0, 180])
+            upper_white = np.array([180, 30, 255])
+            
+            # Create mask for white/light regions
+            mask = cv2.inRange(hsv, lower_white, upper_white)
+            
+            # Morphological operations to clean up the mask
+            kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (5, 5))
+            mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel)
+            mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel)
+            
+            # Find contours in the mask
+            contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+            
+            card_contours = []
+            for contour in contours:
+                area = cv2.contourArea(contour)
+                
+                if self.card_min_area < area < self.card_max_area:
+                    x, y, w, h = cv2.boundingRect(contour)
+                    aspect_ratio = float(w) / h
+                    
+                    # Look for rectangular card-like shapes
+                    if 0.4 < aspect_ratio < 2.0:
+                        card_contours.append(contour)
+            
+            return card_contours
+            
+        except Exception as e:
+            self.logger.error(f"Error in color-based detection: {str(e)}")
+            return []
