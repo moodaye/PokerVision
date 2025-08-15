@@ -1,0 +1,91 @@
+/* Custom styles for poker analyzer */
+.upload-zone {
+    border: 2px dashed var(--bs-border-color);
+    border-radius: 0.5rem;
+    padding: 2rem;
+    text-align: center;
+    transition: all 0.3s ease;
+    cursor: pointer;
+}
+
+.upload-zone:hover {
+    border-color: var(--bs-primary);
+    background-color: var(--bs-light);
+}
+
+.upload-zone.dragover {
+    border-color: var(--bs-success);
+    background-color: var(--bs-success-bg-subtle);
+}
+
+.result-card {
+    border-left: 4px solid var(--bs-primary);
+    background-color: var(--bs-body-bg);
+}
+
+.confidence-bar {
+    height: 8px;
+    border-radius: 4px;
+    overflow: hidden;
+}
+
+.confidence-bar .progress-bar {
+    transition: width 0.3s ease;
+}
+
+.card-display {
+    font-family: 'Courier New', monospace;
+    font-weight: bold;
+    padding: 0.5rem;
+    border-radius: 0.25rem;
+    display: inline-block;
+    min-width: 3rem;
+    text-align: center;
+}
+
+.card-hearts, .card-diamonds {
+    color: #dc3545;
+    background-color: rgba(220, 53, 69, 0.1);
+}
+
+.card-clubs, .card-spades {
+    color: #000;
+    background-color: rgba(0, 0, 0, 0.05);
+}
+
+.game-state-badge {
+    font-size: 1.1rem;
+    padding: 0.5rem 1rem;
+}
+
+.chip-stack {
+    display: inline-block;
+    margin: 0.25rem;
+    padding: 0.5rem 1rem;
+    border-radius: 50px;
+    font-weight: bold;
+}
+
+.loading-spinner {
+    display: none;
+}
+
+.loading .loading-spinner {
+    display: inline-block;
+}
+
+.error-message {
+    background-color: var(--bs-danger-bg-subtle);
+    border-left: 4px solid var(--bs-danger);
+    padding: 1rem;
+    border-radius: 0.5rem;
+    margin: 1rem 0;
+}
+
+.success-message {
+    background-color: var(--bs-success-bg-subtle);
+    border-left: 4px solid var(--bs-success);
+    padding: 1rem;
+    border-radius: 0.5rem;
+    margin: 1rem 0;
+}
